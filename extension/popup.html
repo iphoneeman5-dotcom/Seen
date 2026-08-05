@@ -1,0 +1,39 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Save to Seen</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header>
+        <span class="logo">Seen</span>
+      </header>
+
+      <div id="no-token" class="state hidden">
+        <p>Connect your Seen account to start saving.</p>
+        <button id="open-options">Connect account</button>
+      </div>
+
+      <div id="loading" class="state hidden">
+        <div class="spinner"></div>
+        <p>Reading this page…</p>
+      </div>
+
+      <div id="form" class="state hidden">
+        <div class="preview">
+          <img id="preview-image" alt="" />
+        </div>
+        <label>Title<input id="title" type="text" /></label>
+        <div class="row">
+          <label>Price<input id="price" type="number" step="0.01" /></label>
+          <label>Store<input id="store" type="text" /></label>
+        </div>
+        <button id="save">Save to Seen</button>
+        <p id="status"></p>
+      </div>
+    </div>
+    <script src="popup.js"></script>
+  </body>
+</html>

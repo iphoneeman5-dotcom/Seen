@@ -1,0 +1,192 @@
+import { NextRequest, NextResponse } from "next/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { hashToken } from "@/lib/crypto";
+import { processUploadedImage, fetchImageBuffer } from "@/lib/images/process";
+import { analyzeClothingImage } from "@/lib/ai/analyze";
+import { buildEmbeddingInput, generateEmbedding } from "@/lib/ai/embeddings";
+import type { ItemSource } from "@/types/database";
+
+export const maxDuration = 60;
+
+interface SavePayload {
+  imageUrl: string;
+  title?: string;
+  price?: number;
+  url: string;
+  store?: string;
+  source?: ItemSource;
+}
+
+/**
+ * Ingestion endpoint for the Chrome extension (and, by the same contract,
+ * any future Safari extension or mobile share-sheet). Authenticates via a
+ * long-lived extension token instead of a Supabase session cookie, since
+ * the calling context is a background service worker with no browser
+ * session for our app's origin.
+ */
+export async function POST(request: NextRequest) {
+  const authHeader = request.headers.get("authorization");
+  const token = authHeader?.replace(/^Bearer\s+/i, "");
+
+  if (!token) {
+    return NextResponse.json({ error: "Missing extension token." }, { status: 401 });
+  }
+
+  const admin = createAdminClient();
+  const tokenHash = hashToken(token);
+
+  const { data: tokenRow } = await admin
+    .from("extension_tokens")
+    .select("id, user_id, revoked_at, expires_at")
+    .eq("token_hash", tokenHash)
+    .single();
+
+  if (!tokenRow || tokenRow.revoked_at || new Date(tokenRow.expires_at) < new Date()) {
+    return NextResponse.json({ error: "Invalid or expired token." }, { status: 401 });
+  }
+
+  let body: SavePayload;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
+  }
+
+  if (!body.imageUrl || !body.url) {
+    return NextResponse.json({ error: "imageUrl and url are required." }, { status: 400 });
+  }
+
+  await admin.from("extension_tokens").update({ last_used_at: new Date().toISOString() }).eq("id", tokenRow.id);
+
+  // Queue immediately as a saved_link so the extension gets a fast response
+  // even before image processing / AI analysis finish.
+  const { data: savedLink } = await admin
+    .from("saved_links")
+    .insert({
+      user_id: tokenRow.user_id,
+      url: body.url,
+      title: body.title ?? null,
+      image_url: body.imageUrl,
+      price: body.price ?? null,
+      store_name: body.store ?? null,
+      source: body.source ?? "chrome",
+      status: "processing",
+    })
+    .select()
+    .single();
+
+  try {
+    const imageBuffer = await fetchImageBuffer(body.imageUrl);
+    const processed = await processUploadedImage(imageBuffer);
+
+    const itemId = crypto.randomUUID();
+    const path = `${tokenRow.user_id}/${itemId}.webp`;
+
+    const { error: uploadError } = await admin.storage
+      .from("items")
+      .upload(path, processed.buffer, { contentType: processed.contentType });
+    if (uploadError) throw new Error(uploadError.message);
+
+    const { data: publicUrlData } = admin.storage.from("items").getPublicUrl(path);
+
+    const { data: item, error: insertError } = await admin
+      .from("items")
+      .insert({
+        id: itemId,
+        user_id: tokenRow.user_id,
+        source: body.source ?? "chrome",
+        source_url: body.url,
+        store_name: body.store ?? null,
+        image_url: publicUrlData.publicUrl,
+        image_path: path,
+        blur_data_url: processed.blurDataUrl,
+        width: processed.width,
+        height: processed.height,
+        title: body.title ?? null,
+        price: body.price ?? null,
+      })
+      .select()
+      .single();
+
+    if (insertError || !item) throw new Error(insertError?.message ?? "Insert failed");
+
+    if (savedLink) {
+      await admin
+        .from("saved_links")
+        .update({ status: "processed", item_id: item.id, processed_at: new Date().toISOString() })
+        .eq("id", savedLink.id);
+    }
+
+    // Fire-and-forget AI enrichment — the extension doesn't wait on this.
+    analyzeClothingImage(publicUrlData.publicUrl)
+      .then(async (analysis) => {
+        if (!analysis) return;
+        const embedding = await generateEmbedding(
+          buildEmbeddingInput({
+            title: analysis.title ?? body.title,
+            brand: analysis.brand,
+            category: analysis.category,
+            subcategory: analysis.subcategory,
+            color: analysis.color,
+            material: analysis.material,
+            pattern: analysis.pattern,
+            storeName: body.store,
+            tags: analysis.tags,
+          })
+        );
+
+        await admin
+          .from("items")
+          .update({
+            title: item.title ?? analysis.title,
+            brand: analysis.brand,
+            category: analysis.category,
+            subcategory: analysis.subcategory,
+            color: analysis.color,
+            color_hex: analysis.colorHex,
+            material: analysis.material,
+            pattern: analysis.pattern,
+            gender: analysis.gender,
+            price_estimate_low: analysis.priceEstimateLow,
+            price_estimate_high: analysis.priceEstimateHigh,
+            ai_confidence: analysis.confidence,
+            ai_processed_at: new Date().toISOString(),
+            ai_raw_response: analysis,
+            tags: analysis.tags,
+            ...(embedding ? { embedding } : {}),
+          })
+          .eq("id", item.id);
+
+        await admin.from("ai_metadata").insert({
+          item_id: item.id,
+          user_id: tokenRow.user_id,
+          model: process.env.OPENAI_VISION_MODEL || "gpt-4o-mini",
+          brand: analysis.brand,
+          category: analysis.category,
+          subcategory: analysis.subcategory,
+          color: analysis.color,
+          color_hex: analysis.colorHex,
+          material: analysis.material,
+          pattern: analysis.pattern,
+          gender: analysis.gender,
+          price_estimate_low: analysis.priceEstimateLow,
+          price_estimate_high: analysis.priceEstimateHigh,
+          confidence: analysis.confidence,
+          tags: analysis.tags,
+          raw_response: analysis,
+        });
+      })
+      .catch((err) => console.error("Extension AI enrichment failed", err));
+
+    return NextResponse.json({ item }, { status: 201 });
+  } catch (err) {
+    console.error(err);
+    if (savedLink) {
+      await admin
+        .from("saved_links")
+        .update({ status: "failed", error: (err as Error).message })
+        .eq("id", savedLink.id);
+    }
+    return NextResponse.json({ error: "Failed to save item." }, { status: 500 });
+  }
+}
