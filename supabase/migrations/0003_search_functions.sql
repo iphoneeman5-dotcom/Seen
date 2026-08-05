@@ -69,7 +69,7 @@ language sql
 stable
 security invoker
 as $$
-  select i.*, 1 - (i.embedding <=> source.embedding) as similarity
+  select i, 1 - (i.embedding <=> source.embedding) as similarity
   from public.items i
   join public.items source on source.id = p_item_id
   where i.user_id = auth.uid()

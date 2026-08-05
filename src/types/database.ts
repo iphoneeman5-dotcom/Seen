@@ -15,6 +15,8 @@ export type ItemSource =
 
 export type Gender = "men" | "women" | "unisex" | "kids" | "unknown";
 
+export type SizeCategory = "tops" | "bottoms" | "dresses" | "shoes" | "outerwear" | "activewear" | "general";
+
 export interface Profile {
   id: string;
   email: string;
@@ -23,6 +25,7 @@ export interface Profile {
   username: string | null;
   onboarded: boolean;
   theme: "light" | "dark" | "system";
+  default_sizes: Partial<Record<SizeCategory, string>>;
   created_at: string;
   updated_at: string;
 }
@@ -58,6 +61,7 @@ export interface Item {
   brand: string | null;
   category: string | null;
   subcategory: string | null;
+  size: string | null;
   color: string | null;
   color_hex: string | null;
   material: string | null;

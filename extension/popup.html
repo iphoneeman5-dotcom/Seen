@@ -28,10 +28,21 @@
         <label>Title<input id="title" type="text" /></label>
         <div class="row">
           <label>Price<input id="price" type="number" step="0.01" /></label>
-          <label>Store<input id="store" type="text" /></label>
+          <label>Size<input id="size" type="text" /></label>
         </div>
+        <label>Store<input id="store" type="text" /></label>
         <button id="save">Save to Seen</button>
         <p id="status"></p>
+        <div class="toggle-row">
+          <label class="switch">
+            <input id="auto-save-toggle" type="checkbox" />
+            <span class="slider"></span>
+          </label>
+          <span class="toggle-label">Auto-save while shopping</span>
+        </div>
+        <p class="hint">
+          When on, Seen remembers a product on its own the moment you open it — no need to click Save.
+        </p>
       </div>
     </div>
     <script src="popup.js"></script>

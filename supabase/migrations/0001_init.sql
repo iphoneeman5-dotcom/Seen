@@ -104,15 +104,18 @@ alter table public.collections
 alter table public.items
   add column if not exists search_vector tsvector
   generated always as (
-    setweight(to_tsvector('english', coalesce(title, '')), 'A') ||
-    setweight(to_tsvector('english', coalesce(brand, '')), 'A') ||
-    setweight(to_tsvector('english', coalesce(category, '')), 'B') ||
-    setweight(to_tsvector('english', coalesce(subcategory, '')), 'B') ||
-    setweight(to_tsvector('english', coalesce(color, '')), 'C') ||
-    setweight(to_tsvector('english', coalesce(material, '')), 'C') ||
-    setweight(to_tsvector('english', coalesce(store_name, '')), 'C') ||
-    setweight(to_tsvector('english', coalesce(array_to_string(tags, ' '), '')), 'B')
+    setweight(to_tsvector('pg_catalog.english'::regconfig, coalesce(title, '')), 'A') ||
+    setweight(to_tsvector('pg_catalog.english'::regconfig, coalesce(brand, '')), 'A') ||
+    setweight(to_tsvector('pg_catalog.english'::regconfig, coalesce(category, '')), 'B') ||
+    setweight(to_tsvector('pg_catalog.english'::regconfig, coalesce(subcategory, '')), 'B') ||
+    setweight(to_tsvector('pg_catalog.english'::regconfig, coalesce(color, '')), 'C') ||
+    setweight(to_tsvector('pg_catalog.english'::regconfig, coalesce(material, '')), 'C') ||
+    setweight(to_tsvector('pg_catalog.english'::regconfig, coalesce(store_name, '')), 'C')
   ) stored;
+-- Note: tags are intentionally excluded from search_vector because
+-- array_to_string() is STABLE (not IMMUTABLE) in Postgres, which is
+-- disallowed in a generated column expression. Tags remain searchable
+-- via the separate GIN index on the tags column itself (idx_items_tags).
 
 -- ============================================================================
 -- saved_links — raw links captured before/without full AI processing

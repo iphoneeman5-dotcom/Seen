@@ -32,3 +32,26 @@ export async function updateTheme(theme: "light" | "dark" | "system") {
   await supabase.from("profiles").update({ theme }).eq("id", user.id);
   revalidatePath("/settings");
 }
+
+/**
+ * Saves the user's default sizes, keyed by item category plus an optional
+ * "general" fallback. Used to backfill the size on items the extension
+ * auto-captures while shopping when the source page had no size selected.
+ */
+export async function updateDefaultSizes(sizes: Record<string, string>) {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) throw new Error("Not signed in.");
+
+  const cleaned = Object.fromEntries(
+    Object.entries(sizes)
+      .map(([key, value]) => [key, value?.trim() ?? ""])
+      .filter(([, value]) => value.length > 0)
+  );
+
+  const { error } = await supabase.from("profiles").update({ default_sizes: cleaned }).eq("id", user.id);
+  if (error) throw new Error(error.message);
+  revalidatePath("/settings");
+}

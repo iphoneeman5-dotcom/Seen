@@ -15,6 +15,8 @@ interface SavePayload {
   url: string;
   store?: string;
   source?: ItemSource;
+  /** Size the shopper had selected on the source page, if detectable. */
+  size?: string;
 }
 
 /**
@@ -104,6 +106,7 @@ export async function POST(request: NextRequest) {
         height: processed.height,
         title: body.title ?? null,
         price: body.price ?? null,
+        size: body.size?.trim() || null,
       })
       .select()
       .single();
@@ -135,6 +138,21 @@ export async function POST(request: NextRequest) {
           })
         );
 
+        // The extension only sends a size when it found one selected on the
+        // page. Once we know the item's category, backfill from the user's
+        // own default_sizes (falling back to their general default) so the
+        // item still has a usable size instead of sitting blank.
+        let resolvedSize = body.size?.trim() || null;
+        if (!resolvedSize) {
+          const { data: profile } = await admin
+            .from("profiles")
+            .select("default_sizes")
+            .eq("id", tokenRow.user_id)
+            .single();
+          const defaults = (profile?.default_sizes ?? {}) as Record<string, string>;
+          resolvedSize = defaults[analysis.category] || defaults.general || null;
+        }
+
         await admin
           .from("items")
           .update({
@@ -142,6 +160,7 @@ export async function POST(request: NextRequest) {
             brand: analysis.brand,
             category: analysis.category,
             subcategory: analysis.subcategory,
+            size: resolvedSize,
             color: analysis.color,
             color_hex: analysis.colorHex,
             material: analysis.material,

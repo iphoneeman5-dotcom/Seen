@@ -103,6 +103,7 @@ export function ItemCard({
             <div className="mt-1 flex items-center gap-2 text-xs text-white/80">
               {item.brand && <span className="truncate">{item.brand}</span>}
               {item.price != null && <span>{formatPrice(item.price, item.currency ?? "USD")}</span>}
+              {item.size && <span>Size {item.size}</span>}
             </div>
           </div>
 

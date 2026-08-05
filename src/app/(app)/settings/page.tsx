@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { createClient } from "@/lib/supabase/server";
 import { ThemeToggle } from "@/components/app/theme-toggle";
 import { ExtensionTokens } from "@/components/app/extension-tokens";
+import { DefaultSizes } from "@/components/app/default-sizes";
 import { Separator } from "@/components/ui/separator";
 import { Button } from "@/components/ui/button";
 import { signOut } from "@/lib/actions/auth";
@@ -20,6 +21,8 @@ export default async function SettingsPage() {
     .eq("user_id", user!.id)
     .order("created_at", { ascending: false });
 
+  const { data: profile } = await supabase.from("profiles").select("default_sizes").eq("id", user!.id).single();
+
   return (
     <div className="mx-auto max-w-xl">
       <h1 className="mb-6 font-display text-3xl italic">Settings</h1>
@@ -37,6 +40,13 @@ export default async function SettingsPage() {
           Connect the Seen extension to save items from any site without leaving the page.
         </p>
         <ExtensionTokens tokens={tokens ?? []} />
+      </section>
+
+      <Separator className="my-8" />
+
+      <section className="mb-8">
+        <h2 className="mb-1 text-sm font-medium text-muted-foreground">Default sizes</h2>
+        <DefaultSizes defaultSizes={profile?.default_sizes ?? {}} />
       </section>
 
       <Separator className="my-8" />
