@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "Seen — Save fashion from anywhere",
   "short_name": "Seen",
-  "description": "Save clothing from any website into your Seen wardrobe with one click. Image, title, price, and store — captured automatically.",
-  "version": "1.0.0",
+  "description": "Save clothing from any website into your Seen wardrobe with one click, or let Smart Auto Save do it for you — on your terms, off by default.",
+  "version": "1.1.0",
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
@@ -29,6 +29,6 @@
     }
   ],
   "options_page": "options.html",
-  "permissions": ["activeTab", "scripting", "storage", "contextMenus"],
+  "permissions": ["activeTab", "scripting", "storage", "contextMenus", "alarms"],
   "host_permissions": ["https://*/*", "http://*/*"]
 }

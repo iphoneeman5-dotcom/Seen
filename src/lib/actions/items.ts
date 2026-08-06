@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { processUploadedImage } from "@/lib/images/process";
+import { computePerceptualHash } from "@/lib/images/phash";
+import { findDuplicateItem } from "@/lib/items/duplicate-detection";
 import { analyzeClothingImage } from "@/lib/ai/analyze";
 import { buildEmbeddingInput, generateEmbedding } from "@/lib/ai/embeddings";
 import type { Item, ItemSource } from "@/types/database";
@@ -10,6 +12,8 @@ import type { Item, ItemSource } from "@/types/database";
 export interface CreateItemResult {
   item: Item | null;
   error: string | null;
+  /** True when `item` is a pre-existing item Seen matched instead of saving a new one. */
+  isDuplicate?: boolean;
 }
 
 /**
@@ -42,12 +46,22 @@ export async function createItemFromUpload(formData: FormData): Promise<CreateIt
   const price = priceRaw ? Number(priceRaw) : null;
 
   let processed;
+  let imagePhash: string | null = null;
   try {
     const arrayBuffer = await file.arrayBuffer();
-    processed = await processUploadedImage(Buffer.from(arrayBuffer));
+    const inputBuffer = Buffer.from(arrayBuffer);
+    [processed, imagePhash] = await Promise.all([
+      processUploadedImage(inputBuffer),
+      computePerceptualHash(inputBuffer).catch(() => null),
+    ]);
   } catch (err) {
     console.error(err);
     return { item: null, error: "Couldn't process that image." };
+  }
+
+  const duplicate = await findDuplicateItem(supabase, user.id, { sourceUrl, imagePhash }).catch(() => null);
+  if (duplicate) {
+    return { item: duplicate.item, error: null, isDuplicate: true };
   }
 
   const itemId = crypto.randomUUID();
@@ -80,6 +94,7 @@ export async function createItemFromUpload(formData: FormData): Promise<CreateIt
       height: processed.height,
       title,
       price,
+      image_phash: imagePhash,
     })
     .select()
     .single();
@@ -183,6 +198,15 @@ export async function archiveItem(itemId: string) {
   const { error } = await supabase.from("items").update({ is_archived: true }).eq("id", itemId);
   if (error) throw new Error(error.message);
   revalidatePath("/dashboard");
+  revalidatePath(`/item/${itemId}`);
+}
+
+export async function unarchiveItem(itemId: string) {
+  const supabase = await createClient();
+  const { error } = await supabase.from("items").update({ is_archived: false }).eq("id", itemId);
+  if (error) throw new Error(error.message);
+  revalidatePath("/dashboard");
+  revalidatePath(`/item/${itemId}`);
 }
 
 export async function deleteItem(itemId: string) {
@@ -211,6 +235,16 @@ export async function bulkDeleteItems(itemIds: string[]) {
   if (paths.length) await supabase.storage.from("items").remove(paths);
 
   revalidatePath("/dashboard");
+}
+
+export async function updateItemNotes(itemId: string, notes: string) {
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("items")
+    .update({ notes: notes.trim() || null })
+    .eq("id", itemId);
+  if (error) throw new Error(error.message);
+  revalidatePath(`/item/${itemId}`);
 }
 
 export async function bulkMoveItems(itemIds: string[], collectionId: string | null) {

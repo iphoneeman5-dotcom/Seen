@@ -1,7 +1,8 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { Sparkles, Search, LayoutGrid, ShieldCheck } from "lucide-react";
+import { Sparkles, Search, LayoutGrid, ShieldCheck, BellRing, Shirt } from "lucide-react";
+import { fadeUp, staggerContainer, hoverLift } from "@/lib/motion";
 
 const FEATURES = [
   {
@@ -23,6 +24,18 @@ const FEATURES = [
       "Find “that beige coat from last fall” with semantic search, or filter precisely by brand, color, and category.",
   },
   {
+    icon: BellRing,
+    title: "Never miss a restock",
+    description:
+      "Follow anything you've saved and Seen watches the price and stock for you — a notification the moment it changes.",
+  },
+  {
+    icon: Shirt,
+    title: "Outfits, generated for you",
+    description:
+      "Ask for a look — “old money”, “date night”, “rainy commute” — and Seen builds it from pieces already in your closet.",
+  },
+  {
     icon: ShieldCheck,
     title: "Yours, and only yours",
     description:
@@ -38,26 +51,28 @@ export function Features() {
           Fashion inspiration, finally organized
         </h2>
       </div>
-      <div className="grid gap-10 sm:grid-cols-2">
-        {FEATURES.map((f, i) => (
+      <motion.div
+        variants={staggerContainer}
+        initial="hidden"
+        whileInView="visible"
+        viewport={{ once: true, margin: "-80px" }}
+        className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+      >
+        {FEATURES.map((f) => (
           <motion.div
             key={f.title}
-            initial={{ opacity: 0, y: 16 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, margin: "-80px" }}
-            transition={{ duration: 0.5, delay: i * 0.05 }}
-            className="flex gap-4"
+            variants={fadeUp}
+            {...hoverLift}
+            className="glass rounded-3xl p-6"
           >
-            <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-secondary">
+            <div className="mb-4 flex size-10 items-center justify-center rounded-full bg-secondary">
               <f.icon className="size-4.5" strokeWidth={1.5} />
             </div>
-            <div>
-              <h3 className="mb-1.5 font-medium">{f.title}</h3>
-              <p className="text-sm leading-relaxed text-muted-foreground">{f.description}</p>
-            </div>
+            <h3 className="mb-1.5 font-medium">{f.title}</h3>
+            <p className="text-sm leading-relaxed text-muted-foreground">{f.description}</p>
           </motion.div>
         ))}
-      </div>
+      </motion.div>
     </section>
   );
 }

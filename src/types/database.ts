@@ -17,6 +17,29 @@ export type Gender = "men" | "women" | "unisex" | "kids" | "unknown";
 
 export type SizeCategory = "tops" | "bottoms" | "dresses" | "shoes" | "outerwear" | "activewear" | "general";
 
+/** Which extraction tier produced an item's core fields — see src/lib/detection/pipeline.ts. */
+export type DetectionSource = "structured_data" | "retailer_api" | "html" | "metadata" | "ai_vision";
+
+export type SizeRegion = "US" | "EU" | "UK" | "letter";
+
+export type FitPreference = "slim" | "regular" | "relaxed" | "oversized";
+
+/** Size profile categories, per the brief's onboarding list. */
+export type SizeProfileCategory =
+  | "tops"
+  | "shirts"
+  | "jackets"
+  | "pants"
+  | "jeans"
+  | "shorts"
+  | "shoes"
+  | "belts"
+  | "rings"
+  | "hats"
+  | "accessories";
+
+export type NotificationType = "price_drop" | "price_increase" | "back_in_stock" | "low_stock" | "new_color" | "sold_out";
+
 export interface Profile {
   id: string;
   email: string;
@@ -77,8 +100,127 @@ export interface Item {
   embedding?: number[] | null;
   is_favorite: boolean;
   is_archived: boolean;
+  // Product detection (0005_product_detection.sql) — retailer-fact fields,
+  // never fabricated: null when the source page didn't expose them.
+  original_price: number | null;
+  discount_percent: number | null;
+  sku: string | null;
+  retailer_id: string | null;
+  retailer_name: string | null;
+  description: string | null;
+  available_sizes: string[];
+  sold_out_sizes: string[];
+  detection_source: DetectionSource | null;
+  detection_confidence: number | null;
+  // Notes (0007_tracking_and_notes.sql)
+  notes: string | null;
+  // Duplicate detection (0010_duplicate_detection.sql)
+  image_phash: string | null;
   created_at: string;
   updated_at: string;
+}
+
+// ============================================================================
+// Size profile (0006_size_profile.sql)
+// ============================================================================
+export interface SizeProfile {
+  id: string;
+  user_id: string;
+  category: SizeProfileCategory;
+  region: SizeRegion;
+  size_label: string | null;
+  chest: number | null;
+  waist: number | null;
+  inseam: number | null;
+  neck: number | null;
+  sleeve: number | null;
+  fit: FitPreference;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BrandSize {
+  id: string;
+  user_id: string;
+  brand: string;
+  category: string;
+  region: SizeRegion;
+  size_label: string;
+  note: string | null;
+  created_at: string;
+}
+
+// ============================================================================
+// Collections many-to-many, tracking, notifications (0007_tracking_and_notes.sql)
+// ============================================================================
+export interface CollectionItem {
+  collection_id: string;
+  item_id: string;
+  added_at: string;
+}
+
+export interface Follow {
+  id: string;
+  user_id: string;
+  item_id: string;
+  track_price: boolean;
+  track_stock: boolean;
+  last_known_price: number | null;
+  last_known_available_sizes: string[];
+  last_checked_at: string | null;
+  created_at: string;
+}
+
+export interface Notification {
+  id: string;
+  user_id: string;
+  item_id: string | null;
+  follow_id: string | null;
+  type: NotificationType;
+  title: string;
+  body: string | null;
+  read_at: string | null;
+  created_at: string;
+}
+
+// ============================================================================
+// Auto Save rules (0008_auto_save_rules.sql)
+// ============================================================================
+export interface AutoSaveSettings {
+  user_id: string;
+  enabled: boolean;
+  category_allowlist: string[];
+  brand_allowlist: string[];
+  budget_max: number | null;
+  only_if_size_exists: boolean;
+  never_save_sold_out: boolean;
+  site_denylist: string[];
+  paused_until: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+// ============================================================================
+// Outfits (0009_outfits.sql)
+// ============================================================================
+export interface Outfit {
+  id: string;
+  user_id: string;
+  name: string;
+  occasion: string | null;
+  description: string | null;
+  cover_item_id: string | null;
+  is_ai_generated: boolean;
+  generation_prompt: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface OutfitItem {
+  outfit_id: string;
+  item_id: string;
+  role: string | null;
+  position: number;
 }
 
 export interface SavedLink {
@@ -198,6 +340,46 @@ export interface Database {
         Row: Simplify<ItemEvent>;
         Insert: Simplify<Partial<ItemEvent> & { item_id: string; user_id: string; event_type: ItemEvent["event_type"] }>;
         Update: Simplify<Partial<ItemEvent>>;
+      } & NoRelationships;
+      size_profiles: {
+        Row: Simplify<SizeProfile>;
+        Insert: Simplify<Partial<SizeProfile> & { user_id: string; category: SizeProfileCategory }>;
+        Update: Simplify<Partial<SizeProfile>>;
+      } & NoRelationships;
+      brand_sizes: {
+        Row: Simplify<BrandSize>;
+        Insert: Simplify<Partial<BrandSize> & { user_id: string; brand: string; category: string; size_label: string }>;
+        Update: Simplify<Partial<BrandSize>>;
+      } & NoRelationships;
+      collection_items: {
+        Row: Simplify<CollectionItem>;
+        Insert: Simplify<Partial<CollectionItem> & { collection_id: string; item_id: string }>;
+        Update: Simplify<Partial<CollectionItem>>;
+      } & NoRelationships;
+      follows: {
+        Row: Simplify<Follow>;
+        Insert: Simplify<Partial<Follow> & { user_id: string; item_id: string }>;
+        Update: Simplify<Partial<Follow>>;
+      } & NoRelationships;
+      notifications: {
+        Row: Simplify<Notification>;
+        Insert: Simplify<Partial<Notification> & { user_id: string; type: NotificationType; title: string }>;
+        Update: Simplify<Partial<Notification>>;
+      } & NoRelationships;
+      auto_save_settings: {
+        Row: Simplify<AutoSaveSettings>;
+        Insert: Simplify<Partial<AutoSaveSettings> & { user_id: string }>;
+        Update: Simplify<Partial<AutoSaveSettings>>;
+      } & NoRelationships;
+      outfits: {
+        Row: Simplify<Outfit>;
+        Insert: Simplify<Partial<Outfit> & { user_id: string; name: string }>;
+        Update: Simplify<Partial<Outfit>>;
+      } & NoRelationships;
+      outfit_items: {
+        Row: Simplify<OutfitItem>;
+        Insert: Simplify<Partial<OutfitItem> & { outfit_id: string; item_id: string }>;
+        Update: Simplify<Partial<OutfitItem>>;
       } & NoRelationships;
     };
     Views: Record<string, never>;

@@ -61,3 +61,42 @@ insert into public.items (
    'Detroit Jacket', 198.00, 'Carhartt WIP', 'outerwear', 'jacket', 'brown', '#5C4033',
    'canvas', 'solid', 'men', 180, 220, 0.92, now(), '{"jacket","workwear","canvas"}', false)
 on conflict (id) do nothing;
+
+-- Backfill the many-to-many join table for the demo items above — the
+-- migration's own INSERT...SELECT backfill (0007) only covers items that
+-- already existed at migration time, which on a fresh `supabase db reset`
+-- is none of them (seed data loads after migrations).
+insert into public.collection_items (collection_id, item_id)
+select collection_id, id from public.items where user_id = '00000000-0000-0000-0000-000000000001' and collection_id is not null
+on conflict do nothing;
+
+-- Auto Save stays off by default even for the demo account — matches the
+-- real onboarding default (0008_auto_save_rules.sql).
+insert into public.auto_save_settings (user_id, enabled) values
+  ('00000000-0000-0000-0000-000000000001', false)
+on conflict (user_id) do nothing;
+
+insert into public.size_profiles (user_id, category, region, size_label, fit) values
+  ('00000000-0000-0000-0000-000000000001', 'tops', 'US', 'M', 'relaxed'),
+  ('00000000-0000-0000-0000-000000000001', 'shoes', 'US', '9', 'regular'),
+  ('00000000-0000-0000-0000-000000000001', 'jeans', 'US', '32x30', 'regular')
+on conflict (user_id, category) do nothing;
+
+insert into public.brand_sizes (user_id, brand, category, region, size_label, note) values
+  ('00000000-0000-0000-0000-000000000001', 'Nike', 'shoes', 'US', '9.5', 'Nike runs half a size small'),
+  ('00000000-0000-0000-0000-000000000001', 'Levi''s', 'jeans', 'US', '32x30', null)
+on conflict (user_id, brand, category) do nothing;
+
+insert into public.follows (user_id, item_id, last_known_price, last_checked_at) values
+  ('00000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000001', 328.00, now())
+on conflict (user_id, item_id) do nothing;
+
+insert into public.outfits (id, user_id, name, occasion, description, cover_item_id, is_ai_generated) values
+  ('30000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001', 'Weekend in the city', 'minimal',
+   'Camel coat over a clean base — easy to layer as it gets colder.', '20000000-0000-0000-0000-000000000001', true)
+on conflict (id) do nothing;
+
+insert into public.outfit_items (outfit_id, item_id, role, position) values
+  ('30000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000001', 'outerwear', 0),
+  ('30000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000002', 'shoes', 1)
+on conflict do nothing;

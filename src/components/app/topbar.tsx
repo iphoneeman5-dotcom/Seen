@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { Bell, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -11,24 +11,31 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { NotificationsBell } from "@/components/app/notifications-bell";
 import { signOut } from "@/lib/actions/auth";
 import { initials } from "@/lib/utils";
-import type { Profile } from "@/types/database";
+import type { Profile, Notification } from "@/types/database";
 
-export function Topbar({ profile, onUpload }: { profile: Profile; onUpload?: () => void }) {
+export function Topbar({
+  profile,
+  onUpload,
+  notifications,
+}: {
+  profile: Profile;
+  onUpload?: () => void;
+  notifications: Notification[];
+}) {
   const router = useRouter();
 
   return (
-    <header className="sticky top-0 z-30 flex items-center justify-between gap-4 border-b border-border bg-background/80 px-6 py-4 backdrop-blur-lg">
+    <header className="sticky top-0 z-30 flex items-center justify-between gap-4 border-b border-border bg-background/80 px-4 py-4 backdrop-blur-lg sm:px-6">
       <div />
       <div className="flex items-center gap-2">
-        <Button size="sm" onClick={onUpload}>
+        <Button size="sm" onClick={onUpload} className="hidden sm:inline-flex">
           <Plus className="size-4" />
           Save item
         </Button>
-        <Button variant="ghost" size="icon" aria-label="Notifications">
-          <Bell className="size-4.5" strokeWidth={1.5} />
-        </Button>
+        <NotificationsBell initialNotifications={notifications} />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button className="ml-1 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring/40">

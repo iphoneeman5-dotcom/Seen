@@ -19,7 +19,8 @@ const STEPS = [
   {
     icon: MousePointerClick,
     title: "Save from any page",
-    description: "Click the Seen icon on any product page — image, title, price, and store are captured automatically.",
+    description:
+      "A small \"Save to Seen\" button appears right on the page — or click the extension icon. Turn on Smart Auto Save later if you want Seen to save confident matches on its own.",
   },
 ];
 

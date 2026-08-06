@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
 import { ItemCard } from "@/components/dashboard/item-card";
@@ -29,6 +30,7 @@ export function MasonryGrid({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [, startTransition] = useTransition();
+  const router = useRouter();
   const sentinelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -141,7 +143,9 @@ export function MasonryGrid({
                 selectable={selectMode}
                 selected={selected.has(item.id)}
                 onSelectChange={(checked) => toggleSelect(item.id, checked)}
-                onClick={selectMode ? () => toggleSelect(item.id, !selected.has(item.id)) : undefined}
+                onClick={
+                  selectMode ? () => toggleSelect(item.id, !selected.has(item.id)) : () => router.push(`/item/${item.id}`)
+                }
               />
             </div>
           ))}

@@ -18,6 +18,12 @@ export async function GET(request: Request) {
     if (!error) {
       const { data } = await supabase.auth.getUser();
 
+      // Password recovery always goes straight to /reset-password —
+      // onboarding can wait until after the account is secured.
+      if (next === "/reset-password") {
+        return NextResponse.redirect(`${origin}${next}`);
+      }
+
       // Route brand-new users through onboarding once.
       if (data.user) {
         const { data: profile } = await supabase

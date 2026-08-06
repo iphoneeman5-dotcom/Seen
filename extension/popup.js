@@ -10,7 +10,9 @@ const els = {
   save: document.getElementById("save"),
   status: document.getElementById("status"),
   openOptions: document.getElementById("open-options"),
+  connect: document.getElementById("connect"),
   autoSaveToggle: document.getElementById("auto-save-toggle"),
+  autoSaveHint: document.getElementById("auto-save-hint"),
 };
 
 function show(state) {
@@ -19,15 +21,43 @@ function show(state) {
 }
 
 els.openOptions.addEventListener("click", () => chrome.runtime.openOptionsPage());
+els.connect.addEventListener("click", () => chrome.runtime.openOptionsPage());
 
 let pageData = null;
 
+function setAutoSaveHint(enabled) {
+  els.autoSaveHint.textContent = enabled
+    ? "On — Seen saves confident matches on its own"
+    : "Off — Seen only saves when you tap Save";
+}
+
+async function loadAutoSaveState(apiUrl, token) {
+  try {
+    const res = await fetch(`${apiUrl}/api/extension/auto-save-settings`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) return false;
+    const { settings } = await res.json();
+    return Boolean(settings?.enabled);
+  } catch {
+    return false;
+  }
+}
+
+async function setAutoSaveState(apiUrl, token, enabled) {
+  await fetch(`${apiUrl}/api/extension/auto-save-settings`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ enabled }),
+  });
+  // Invalidate the background worker's cache so the new rule state applies
+  // to the very next candidate page, not just after the next alarm tick.
+  await chrome.storage.local.remove("autoSaveSettingsFetchedAt");
+}
+
 async function init() {
-  const { seenToken, seenApiUrl, autoSaveEnabled } = await chrome.storage.sync.get([
-    "seenToken",
-    "seenApiUrl",
-    "autoSaveEnabled",
-  ]);
+  const { seenToken, seenApiUrl } = await chrome.storage.sync.get(["seenToken", "seenApiUrl"]);
+  const apiUrl = seenApiUrl || "http://localhost:3000";
 
   if (!seenToken) {
     show(els.noToken);
@@ -36,9 +66,12 @@ async function init() {
 
   show(els.loading);
 
-  els.autoSaveToggle.checked = Boolean(autoSaveEnabled);
-  els.autoSaveToggle.addEventListener("change", () => {
-    chrome.storage.sync.set({ autoSaveEnabled: els.autoSaveToggle.checked });
+  const autoSaveEnabled = await loadAutoSaveState(apiUrl, seenToken);
+  els.autoSaveToggle.checked = autoSaveEnabled;
+  setAutoSaveHint(autoSaveEnabled);
+  els.autoSaveToggle.addEventListener("change", async () => {
+    setAutoSaveHint(els.autoSaveToggle.checked);
+    await setAutoSaveState(apiUrl, seenToken, els.autoSaveToggle.checked);
   });
 
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -66,7 +99,7 @@ async function init() {
 
   show(els.form);
 
-  els.save.addEventListener("click", () => save(seenApiUrl || "http://localhost:3000", seenToken));
+  els.save.addEventListener("click", () => save(apiUrl, seenToken));
 }
 
 async function save(apiUrl, token) {

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { generateEmbedding } from "@/lib/ai/embeddings";
+import { parseSearchQuery, type ParsedSearchQuery } from "@/lib/ai/parse-search-query";
 import type { Item } from "@/types/database";
 
 export async function GET(request: NextRequest) {
@@ -19,15 +20,21 @@ export async function GET(request: NextRequest) {
   const mode = searchParams.get("mode") ?? "keyword"; // "keyword" | "semantic"
 
   let items: Item[] = [];
+  let understood: ParsedSearchQuery | null = null;
 
   if (q) {
     if (mode === "semantic") {
-      const embedding = await generateEmbedding(q);
+      // Natural-language understanding: pull hard filters (category, price
+      // range, favorites) out of the query and embed only the descriptive
+      // remainder, rather than diluting the vector search with "under $100".
+      understood = await parseSearchQuery(q);
+
+      const embedding = await generateEmbedding(understood?.semanticQuery || q);
       if (embedding) {
         const { data, error } = await supabase.rpc("search_items_semantic", {
           p_embedding: embedding,
           p_match_threshold: 0.65,
-          p_limit: 60,
+          p_limit: 100,
         });
         if (error) return NextResponse.json({ error: error.message }, { status: 500 });
         items = (data ?? []).map((row: { item: Item }) => row.item);
@@ -39,7 +46,7 @@ export async function GET(request: NextRequest) {
     if (!items.length) {
       const { data, error } = await supabase.rpc("search_items_keyword", {
         p_query: q,
-        p_limit: 60,
+        p_limit: 100,
       });
       if (error) return NextResponse.json({ error: error.message }, { status: 500 });
       items = data ?? [];
@@ -62,12 +69,21 @@ export async function GET(request: NextRequest) {
     items = data ?? [];
   }
 
-  // Client-side facet narrowing when combined with a text query.
-  if (q && (brand || color || category)) {
-    items = items.filter(
-      (i) => (!brand || i.brand === brand) && (!color || i.color === color) && (!category || i.category === category)
-    );
+  // Client-side facet narrowing when combined with a text query. Explicit
+  // chip selections always win; AI-extracted filters only fill in facets
+  // the user hasn't already picked one for.
+  const effectiveCategory = category || understood?.category || null;
+  if (q && (brand || color || effectiveCategory || understood?.priceMin != null || understood?.priceMax != null || understood?.favoritesOnly)) {
+    items = items.filter((i) => {
+      if (brand && i.brand !== brand) return false;
+      if (color && i.color !== color) return false;
+      if (effectiveCategory && i.category !== effectiveCategory) return false;
+      if (understood?.priceMin != null && (i.price == null || i.price < understood.priceMin)) return false;
+      if (understood?.priceMax != null && (i.price == null || i.price > understood.priceMax)) return false;
+      if (understood?.favoritesOnly && !i.is_favorite) return false;
+      return true;
+    });
   }
 
-  return NextResponse.json({ items });
+  return NextResponse.json({ items, understood });
 }

@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createAdminClient } from "@/lib/supabase/admin";
-import { hashToken } from "@/lib/crypto";
+import { authenticateExtensionRequest } from "@/lib/extension/auth";
 import { processUploadedImage, fetchImageBuffer } from "@/lib/images/process";
+import { computePerceptualHash } from "@/lib/images/phash";
+import { findDuplicateItem } from "@/lib/items/duplicate-detection";
 import { analyzeClothingImage } from "@/lib/ai/analyze";
 import { buildEmbeddingInput, generateEmbedding } from "@/lib/ai/embeddings";
 import type { ItemSource } from "@/types/database";
@@ -27,25 +28,11 @@ interface SavePayload {
  * session for our app's origin.
  */
 export async function POST(request: NextRequest) {
-  const authHeader = request.headers.get("authorization");
-  const token = authHeader?.replace(/^Bearer\s+/i, "");
-
-  if (!token) {
-    return NextResponse.json({ error: "Missing extension token." }, { status: 401 });
+  const auth = await authenticateExtensionRequest(request);
+  if ("error" in auth) {
+    return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
-
-  const admin = createAdminClient();
-  const tokenHash = hashToken(token);
-
-  const { data: tokenRow } = await admin
-    .from("extension_tokens")
-    .select("id, user_id, revoked_at, expires_at")
-    .eq("token_hash", tokenHash)
-    .single();
-
-  if (!tokenRow || tokenRow.revoked_at || new Date(tokenRow.expires_at) < new Date()) {
-    return NextResponse.json({ error: "Invalid or expired token." }, { status: 401 });
-  }
+  const { admin, tokenRow } = auth;
 
   let body: SavePayload;
   try {
@@ -79,7 +66,25 @@ export async function POST(request: NextRequest) {
 
   try {
     const imageBuffer = await fetchImageBuffer(body.imageUrl);
-    const processed = await processUploadedImage(imageBuffer);
+    const [processed, imagePhash] = await Promise.all([
+      processUploadedImage(imageBuffer),
+      computePerceptualHash(imageBuffer).catch(() => null),
+    ]);
+
+    const duplicate = await findDuplicateItem(admin, tokenRow.user_id, {
+      sourceUrl: body.url,
+      imagePhash,
+    }).catch(() => null);
+
+    if (duplicate) {
+      if (savedLink) {
+        await admin
+          .from("saved_links")
+          .update({ status: "processed", item_id: duplicate.item.id, processed_at: new Date().toISOString() })
+          .eq("id", savedLink.id);
+      }
+      return NextResponse.json({ item: duplicate.item, duplicate: true }, { status: 200 });
+    }
 
     const itemId = crypto.randomUUID();
     const path = `${tokenRow.user_id}/${itemId}.webp`;
@@ -107,6 +112,7 @@ export async function POST(request: NextRequest) {
         title: body.title ?? null,
         price: body.price ?? null,
         size: body.size?.trim() || null,
+        image_phash: imagePhash,
       })
       .select()
       .single();

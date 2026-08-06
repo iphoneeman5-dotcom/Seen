@@ -3,34 +3,28 @@
 import Link from "next/link";
 import { motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
-import { ArrowRight } from "lucide-react";
-
-const IMAGES = [
-  "https://images.unsplash.com/photo-1551028719-00167b16eac5?w=600",
-  "https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=600",
-  "https://images.unsplash.com/photo-1515372039744-b8f02a3ae446?w=600",
-  "https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=600",
-  "https://images.unsplash.com/photo-1487222477894-8943e31ef7b2?w=600",
-  "https://images.unsplash.com/photo-1490114538077-0a7f8cb49891?w=600",
-];
+import { ArrowRight, Sparkles } from "lucide-react";
 
 export function Hero() {
   return (
-    <section className="relative overflow-hidden px-6 pt-40 pb-24">
+    <section className="relative overflow-hidden px-6 pt-40 pb-16">
+      <div className="mesh-gradient pointer-events-none absolute inset-0 -z-10" />
+
       <div className="mx-auto max-w-3xl text-center">
-        <motion.p
+        <motion.div
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5 }}
-          className="mb-6 text-xs font-medium tracking-widest text-muted-foreground uppercase"
+          className="glass mb-6 inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium"
         >
+          <Sparkles className="size-3 text-brand" />
           Your personal fashion memory
-        </motion.p>
+        </motion.div>
         <motion.h1
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.6, delay: 0.05 }}
-          className="text-balance font-display text-5xl leading-[1.05] italic sm:text-7xl"
+          className="text-balance font-display text-5xl leading-[1.05] italic sm:text-display-xl"
         >
           One closet.
           <br />
@@ -61,25 +55,15 @@ export function Hero() {
             <Link href="#how-it-works">See how it works</Link>
           </Button>
         </motion.div>
+        <motion.p
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.6, delay: 0.25 }}
+          className="mt-5 text-xs text-muted-foreground"
+        >
+          Free to start · No credit card required
+        </motion.p>
       </div>
-
-      <motion.div
-        initial={{ opacity: 0, y: 40 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.8, delay: 0.25, ease: [0.16, 1, 0.3, 1] }}
-        className="mx-auto mt-20 grid max-w-5xl grid-cols-3 gap-3 sm:grid-cols-6"
-      >
-        {IMAGES.map((src, i) => (
-          <div
-            key={src}
-            className="aspect-[3/4] overflow-hidden rounded-2xl bg-muted"
-            style={{ transform: `translateY(${i % 2 === 0 ? "0" : "24px"})` }}
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={src} alt="" className="h-full w-full object-cover" loading="lazy" />
-          </div>
-        ))}
-      </motion.div>
     </section>
   );
 }

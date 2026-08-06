@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 export async function signOut() {
   const supabase = await createClient();
@@ -9,7 +10,14 @@ export async function signOut() {
   redirect("/login");
 }
 
-export async function completeOnboarding(formData: FormData) {
+/**
+ * Permanently deletes the current user's account. `profiles` (and every
+ * table that cascades from it — items, collections, size profiles, etc.)
+ * is deleted automatically via `on delete cascade` from `auth.users`, so
+ * removing the auth user is the single source of truth for account
+ * deletion — see 0001_init.sql.
+ */
+export async function deleteAccount() {
   const supabase = await createClient();
   const {
     data: { user },
@@ -17,12 +25,13 @@ export async function completeOnboarding(formData: FormData) {
 
   if (!user) redirect("/login");
 
-  const username = (formData.get("username") as string | null)?.trim() || null;
+  const admin = createAdminClient();
+  const { error } = await admin.auth.admin.deleteUser(user.id);
 
-  await supabase
-    .from("profiles")
-    .update({ onboarded: true, ...(username ? { username } : {}) })
-    .eq("id", user.id);
+  if (error) {
+    throw new Error(`Failed to delete account: ${error.message}`);
+  }
 
-  redirect("/dashboard");
+  await supabase.auth.signOut();
+  redirect("/");
 }

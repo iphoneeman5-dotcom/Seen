@@ -22,6 +22,11 @@ export function formatRelativeDate(iso: string) {
   return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(date);
 }
 
+export function capitalize(value: string | null | undefined) {
+  if (!value) return null;
+  return value.charAt(0).toUpperCase() + value.slice(1).replaceAll("_", " ");
+}
+
 export function initials(name: string | null | undefined, email: string) {
   const source = name?.trim() || email;
   return source

@@ -10,16 +10,22 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   if (!user) redirect("/login");
 
-  const [{ data: profile }, { data: collections }] = await Promise.all([
+  const [{ data: profile }, { data: collections }, { data: notifications }] = await Promise.all([
     supabase.from("profiles").select("*").eq("id", user.id).single(),
     supabase.from("collections").select("*").eq("user_id", user.id).order("position"),
+    supabase
+      .from("notifications")
+      .select("*")
+      .eq("user_id", user.id)
+      .order("created_at", { ascending: false })
+      .limit(20),
   ]);
 
   if (!profile) redirect("/login");
   if (!profile.onboarded) redirect("/onboarding");
 
   return (
-    <AppShell profile={profile} collections={collections ?? []}>
+    <AppShell profile={profile} collections={collections ?? []} notifications={notifications ?? []}>
       {children}
     </AppShell>
   );

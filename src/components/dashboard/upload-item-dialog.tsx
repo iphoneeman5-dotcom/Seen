@@ -23,6 +23,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { createItemFromUpload } from "@/lib/actions/items";
+import { showSaveConfirmation, showDuplicateNotice } from "@/components/dashboard/save-confirmation-toast";
 import { cn } from "@/lib/utils";
 import type { Collection } from "@/types/database";
 
@@ -72,11 +73,15 @@ export function UploadItemDialog({
 
     startTransition(async () => {
       const result = await createItemFromUpload(formData);
-      if (result.error) {
-        toast.error(result.error);
+      if (result.error || !result.item) {
+        toast.error(result.error ?? "Couldn't save item.");
         return;
       }
-      toast.success("Saved to your closet — Seen is analyzing it now.");
+      if (result.isDuplicate) {
+        showDuplicateNotice(result.item);
+      } else {
+        showSaveConfirmation(result.item);
+      }
       reset();
       onOpenChange(false);
     });

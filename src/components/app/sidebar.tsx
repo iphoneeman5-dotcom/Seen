@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutGrid, Search, Heart, FolderHeart, Settings, User } from "lucide-react";
+import { LayoutGrid, Search, Heart, FolderHeart, Shirt, Settings, User } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const NAV = [
   { href: "/dashboard", label: "Closet", icon: LayoutGrid },
   { href: "/search", label: "Search", icon: Search },
+  { href: "/outfits", label: "Outfits", icon: Shirt },
   { href: "/collections", label: "Collections", icon: FolderHeart },
   { href: "/saved", label: "Favorites", icon: Heart },
 ];

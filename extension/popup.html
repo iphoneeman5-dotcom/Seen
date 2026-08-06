@@ -9,11 +9,13 @@
     <div class="app">
       <header>
         <span class="logo">Seen</span>
+        <button id="open-options" class="icon-btn" title="Extension settings" aria-label="Extension settings">⚙</button>
       </header>
 
       <div id="no-token" class="state hidden">
-        <p>Connect your Seen account to start saving.</p>
-        <button id="open-options">Connect account</button>
+        <div class="empty-icon">✦</div>
+        <p>Connect your Seen account to start saving from anywhere you shop.</p>
+        <button id="connect" class="primary">Connect account</button>
       </div>
 
       <div id="loading" class="state hidden">
@@ -31,18 +33,21 @@
           <label>Size<input id="size" type="text" /></label>
         </div>
         <label>Store<input id="store" type="text" /></label>
-        <button id="save">Save to Seen</button>
+        <button id="save" class="primary">Save to Seen</button>
         <p id="status"></p>
+
+        <div class="divider"></div>
+
         <div class="toggle-row">
+          <div class="toggle-copy">
+            <span class="toggle-label">Smart Auto Save</span>
+            <span class="toggle-hint" id="auto-save-hint">Off — Seen only saves when you tap Save</span>
+          </div>
           <label class="switch">
             <input id="auto-save-toggle" type="checkbox" />
             <span class="slider"></span>
           </label>
-          <span class="toggle-label">Auto-save while shopping</span>
         </div>
-        <p class="hint">
-          When on, Seen remembers a product on its own the moment you open it — no need to click Save.
-        </p>
       </div>
     </div>
     <script src="popup.js"></script>

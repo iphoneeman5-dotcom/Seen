@@ -1,7 +1,7 @@
 // Runs on every page. Extracts the most likely product image, title,
-// price, size, and store name so the popup can prefill a save without the
-// user typing anything — and, when auto-save is enabled, so we can save a
-// product page on its own the moment the shopper lands on it.
+// price, size, brand, and stock status so the popup can prefill a save
+// without the user typing anything — and, when Smart Auto Save is on, so
+// the background worker can weigh a full rule set before saving on its own.
 
 function meta(name) {
   const el =
@@ -104,6 +104,49 @@ function findSelectedSize(product) {
   return null;
 }
 
+function findBrand(product) {
+  const brand = product?.brand;
+  if (typeof brand === "string") return brand.trim();
+  if (brand?.name) return String(brand.name).trim();
+  return meta("product:brand") || meta("og:site_name") || null;
+}
+
+// Best-effort only — used purely as a positive signal for Smart Auto
+// Save's category allowlist, never as fact shown to the user. Real
+// category classification happens server-side via AI vision after save.
+// Deliberately the SAME taxonomy as the AI pipeline's `items.category`
+// enum (src/lib/ai/analyze.ts) and the Settings category-allowlist picker
+// — not the finer size-profile category set, which is a different list
+// used for a different purpose (see background.js's size-profile mapping
+// for how the two are reconciled for the "only if sized" rule).
+const CATEGORY_KEYWORDS = {
+  shoes: ["shoe", "sneaker", "boot", "sandal", "heel", "loafer"],
+  outerwear: ["jacket", "coat", "parka", "blazer"],
+  bottoms: ["jean", "denim", "pant", "trouser", "chino", "short", "skirt"],
+  dresses: ["dress", "gown"],
+  tops: ["shirt", "blouse", "top", "tee", "t-shirt", "sweater", "hoodie", "sweatshirt", "knit"],
+  bags: ["bag", "backpack", "tote", "purse"],
+  activewear: ["legging", "activewear", "athletic", "running short", "sports bra"],
+  swimwear: ["swim", "bikini", "swimsuit", "trunks"],
+  accessories: ["belt", "ring", "hat", "cap", "beanie", "scarf", "glove", "wallet", "sunglasses", "jewelry", "accessory"],
+};
+
+function guessCategory(title, jsonLdCategory) {
+  const haystack = `${jsonLdCategory || ""} ${title || ""}`.toLowerCase();
+  for (const [category, keywords] of Object.entries(CATEGORY_KEYWORDS)) {
+    if (keywords.some((k) => haystack.includes(k))) return category;
+  }
+  return null;
+}
+
+function findSoldOut(product) {
+  const availability = product?.offers?.availability || product?.offers?.[0]?.availability || "";
+  if (/OutOfStock|SoldOut/i.test(String(availability))) return true;
+
+  const bodyText = document.body?.innerText?.slice(0, 20000) || "";
+  return /\b(sold out|out of stock|currently unavailable|no longer available)\b/i.test(bodyText);
+}
+
 function extractPageData() {
   const product = findJsonLdProduct();
 
@@ -120,13 +163,14 @@ function extractPageData() {
     product?.offers?.[0]?.price ??
     findPriceFallback();
 
-  const size = findSelectedSize(product);
-
   return {
     image,
     title: title?.trim() || null,
     price: price ? Number(price) : null,
-    size,
+    size: findSelectedSize(product),
+    brand: findBrand(product),
+    category: guessCategory(title, product?.category),
+    soldOut: findSoldOut(product),
     url: window.location.href,
     store: window.location.hostname.replace(/^www\./, ""),
     hasProductData: Boolean(product),
@@ -141,12 +185,104 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 });
 
 // ---------------------------------------------------------------------------
-// Auto-scan: while shopping, quietly remember a product the moment the
-// shopper is clearly looking at it — no click needed. Only fires for pages
-// that look confidently like a single-product page (an og:image plus either
-// real Product structured data or a title + price), and only once per page
-// (re-checked on client-side route changes, since most storefronts are SPAs).
+// Floating Seen button — a small glass affordance that appears once we're
+// confident this is a single-product page, so saving never requires
+// hunting for the toolbar icon. Rendered inside a Shadow DOM so the host
+// page's styles can never bleed into it (or vice versa).
 // ---------------------------------------------------------------------------
+
+let floatingRoot = null;
+let floatingHideTimer = null;
+
+function ensureFloatingButton() {
+  if (floatingRoot) return floatingRoot;
+
+  const host = document.createElement("div");
+  host.id = "seen-vision-host";
+  host.style.cssText = "position:fixed;bottom:20px;right:20px;z-index:2147483647;";
+  document.documentElement.appendChild(host);
+
+  const shadow = host.attachShadow({ mode: "open" });
+  shadow.innerHTML = `
+    <style>
+      .btn {
+        all: initial;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 16px 10px 12px;
+        border-radius: 999px;
+        background: rgba(255,255,255,0.85);
+        backdrop-filter: blur(20px) saturate(1.6);
+        -webkit-backdrop-filter: blur(20px) saturate(1.6);
+        border: 1px solid rgba(255,255,255,0.6);
+        box-shadow: 0 8px 32px -8px rgba(0,0,0,0.25);
+        color: #171717;
+        font-size: 13px;
+        font-weight: 500;
+        cursor: pointer;
+        opacity: 0;
+        transform: translateY(8px) scale(0.96);
+        transition: opacity 0.25s cubic-bezier(0.16,1,0.3,1), transform 0.25s cubic-bezier(0.16,1,0.3,1);
+      }
+      .btn.visible { opacity: 1; transform: translateY(0) scale(1); }
+      .btn:hover { box-shadow: 0 12px 36px -8px rgba(0,0,0,0.3); }
+      .dot { width: 7px; height: 7px; border-radius: 999px; background: #c0432c; flex-shrink: 0; }
+      .btn.saved .dot { background: #16a34a; }
+      @media (prefers-color-scheme: dark) {
+        .btn { background: rgba(20,20,20,0.75); border-color: rgba(255,255,255,0.1); color: #f5f5f5; }
+      }
+    </style>
+    <button class="btn" type="button">
+      <span class="dot"></span>
+      <span class="label">Save to Seen</span>
+    </button>
+  `;
+
+  const button = shadow.querySelector(".btn");
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    button.querySelector(".label").textContent = "Saving…";
+    const data = extractPageData();
+    const response = await chrome.runtime.sendMessage({ type: "SEEN_MANUAL_CAPTURE", data });
+    if (response?.ok) {
+      button.classList.add("saved");
+      button.querySelector(".label").textContent = response?.duplicate ? "Already saved ✓" : "Saved ✓";
+      setTimeout(() => hideFloatingButton(), 2000);
+    } else {
+      button.querySelector(".label").textContent = response?.reason || "Couldn't save";
+      button.disabled = false;
+    }
+  });
+
+  floatingRoot = { host, shadow, button };
+  return floatingRoot;
+}
+
+function showFloatingButton() {
+  const { button } = ensureFloatingButton();
+  clearTimeout(floatingHideTimer);
+  requestAnimationFrame(() => button.classList.add("visible"));
+}
+
+function hideFloatingButton() {
+  if (!floatingRoot) return;
+  floatingRoot.button.classList.remove("visible");
+  floatingHideTimer = setTimeout(() => {
+    floatingRoot?.host.remove();
+    floatingRoot = null;
+  }, 300);
+}
+
+// ---------------------------------------------------------------------------
+// Auto-scan: while shopping, quietly remember a product after the shopper
+// has clearly been looking at it for a few seconds — no click needed. Only
+// evaluated for pages that look confidently like a single-product page,
+// and re-checked on client-side route changes (most storefronts are SPAs).
+// ---------------------------------------------------------------------------
+
+const DWELL_TIME_MS = 12000; // ~12s "looked at it" gate, per the product spec (10-15s)
 
 function isConfidentProductPage(data) {
   if (!data.image) return false;
@@ -155,22 +291,35 @@ function isConfidentProductPage(data) {
 }
 
 let lastCheckedUrl = null;
+let dwellTimer = null;
 
-async function maybeAutoCapture() {
+async function evaluatePage() {
   if (window.location.href === lastCheckedUrl) return;
   lastCheckedUrl = window.location.href;
+  clearTimeout(dwellTimer);
+  hideFloatingButton();
 
-  const { seenToken, autoSaveEnabled } = await chrome.storage.sync.get(["seenToken", "autoSaveEnabled"]);
-  if (!seenToken || !autoSaveEnabled) return;
+  const { seenToken } = await chrome.storage.sync.get(["seenToken"]);
+  if (!seenToken) return;
 
   const data = extractPageData();
   if (!isConfidentProductPage(data)) return;
 
-  chrome.runtime.sendMessage({ type: "SEEN_AUTO_CAPTURE", data });
+  // Show the manual-save affordance right away — this doesn't depend on
+  // Auto Save being enabled at all.
+  showFloatingButton();
+
+  // Auto Save, if enabled, only fires after the dwell window and after the
+  // background worker confirms this page passes the user's actual rules
+  // (category/brand/budget/site/sold-out/pause) — see background.js.
+  dwellTimer = setTimeout(async () => {
+    if (window.location.href !== lastCheckedUrl) return; // navigated away during dwell
+    chrome.runtime.sendMessage({ type: "SEEN_AUTO_CAPTURE_CANDIDATE", data });
+  }, DWELL_TIME_MS);
 }
 
 // Initial load.
-maybeAutoCapture();
+evaluatePage();
 
 // Most storefronts are single-page apps — the URL changes without a full
 // reload when a shopper opens a product. Patch history + listen for
@@ -186,5 +335,5 @@ for (const method of ["pushState", "replaceState"]) {
 window.addEventListener("popstate", () => window.dispatchEvent(new Event("seen:locationchange")));
 window.addEventListener("seen:locationchange", () => {
   // Give the SPA a moment to render the new product's content/meta tags.
-  setTimeout(maybeAutoCapture, 1200);
+  setTimeout(evaluatePage, 1200);
 });
